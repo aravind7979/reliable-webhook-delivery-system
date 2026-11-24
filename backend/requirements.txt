@@ -1,0 +1,7 @@
+uvicorn
+fastapi
+psycopg
+httpx
+pg8000
+sqlalchemy
+python-dotenv
