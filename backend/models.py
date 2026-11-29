@@ -1,6 +1,7 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Integer, DateTime, Text, JSON, ForeignKey, Index
+from sqlalchemy import Column, String, Integer, DateTime, Text, JSON, ForeignKey, Index, false
+from sqlalchemy.orm import relationship
 from database import Base
 
 class Event(Base):
@@ -12,6 +13,7 @@ class Event(Base):
     status = Column(String(20), nullable=False, default="pending")
     attempts = Column(Integer, nullable=False, default=0)    
     max_attempts = Column(Integer, nullable=False, default=4)
+    delivery_attempts = relationship("DeliveryAttempt", back_populates="event", cascade="all, delete-orphan")
     next_retry_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
     created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
@@ -23,7 +25,9 @@ class DeliveryAttempt(Base):
     event_id = Column(String(36), ForeignKey("events.id", ondelete="CASCADE"), nullable=False)
     attempt_number = Column(Integer, nullable=False)
     status_code = Column(Integer, nullable=True)
+    response_body = Column(Text, nullable=True)
     error_message = Column(Text, nullable=True)
     duration_ms = Column(Integer, nullable=False)
     attempt_outcome = Column(String(20), nullable=False)
     created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    event = relationship("Event", back_populates="delivery_attempts")

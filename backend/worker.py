@@ -1,8 +1,72 @@
 import time
 import httpx
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from database import SessionLocal
-from models import Event
+from models import Event, DeliveryAttempt
+
+RETRY_DELAYS = {
+    1: 20,
+    2: 300,
+    3: 1800
+}
+
+def delivery_event(event, db):
+    print(f"[Worker] Delivering Event {event.id} to {event.destination_url} (Attempt {event.attempts}/{event.max_attempts})...")
+
+    start_time = time.time()
+    status_code = None
+    response_body = None
+    error_message = None
+    outcome = "failure"
+
+    try:
+        with httpx.Client(timeout=10.0) as client:
+            response = client.post(
+                event.destination_url,
+                json=event.payload,
+                headers={"Content-Type": "application/json"}
+            )
+            status_code = response.status_code
+            response_body = response.text[:500]
+
+        if 200 <= status_code < 300:
+            outcome = "success"
+            event.status = "delivered"
+            print(f"[Worker] SUCESS: Event {event.id} delivered with HTTP {status_code}!")
+        
+        else:
+            outcome = "failure"
+            error_message = f"Received non-2xx status code: {status_code}"
+            print(f"[Worker] FAILED: Event {event.id} returned HTTP {status_code}")
+
+    except Exception as e:
+        outcome = "failure"
+        error_message = str(e)
+        print(f"[Worker] ERROR: Event {event.id} network failure: {error_message}")
+
+    duration_ms = int((time.time() - start_time) * 1000)
+
+    if outcome == "failure":
+        if event.attempts >= event.max_attempts:
+            event.status = "dead"
+            print(f"[Worker] DEAD: Event {event.id} exceeded {event.max_attempts} attempts. Moved to 'dead'.")
+        else:
+            event.status = "failed"
+            delay = RETRY_DELAYS.get(event.attempts, 1800)
+            event.next_retry_at = datetime.now(timezone.utc) + timedelta(seconds=delay)
+            print(f"[Worker] RETRY: Event {event.id} will retry in {delay}s (at {event.next_retry_at})")
+
+    attempt = DeliveryAttempt(
+        event_id = event.id,
+        attempt_number = event.attempts,
+        status_code = status_code,
+        response_body = response_body,
+        error_message = error_message,
+        duration_ms = duration_ms,
+        attempt_outcome = outcome
+    )
+    db.add(attempt)
+    db.commit()
 
 def claim_next_event(db):
     now = datetime.now(timezone.utc)
@@ -23,31 +87,6 @@ def claim_next_event(db):
     db.refresh(event)
 
     return event
-
-def delivery_event(event, db):
-    print(f"[Worker] Delivering Event {event.id} to {event.destination_url} (Attempt {event.attempts})...")
-
-    try:
-        with httpx.Client(timeout=10.0) as client:
-            response = client.post(
-                event.destination_url,
-                json = event.payload,
-                headers = {"Content-Type": "application/json"}
-            )
-
-        if 200 <= response.status_code < 300:
-            event.status = "delivered"
-            print(f"[Worker] SUCCESS: Event {event.id} is delivered with HTTP {response.status_code}!")
-        else:
-            event.status = "failed"
-            print(f"[Worker] FAILED: Event {event.id} returned HTTP {response.status_code}")
-
-    except Exception as e:
-        event.status = "failed"
-        print(f"[Worker] ERROR: Event {event.id} failed due to network exception: {str(e)}")
-
-    finally:
-        db.commit()
 
 def run_worker():
     print("=" * 50)
