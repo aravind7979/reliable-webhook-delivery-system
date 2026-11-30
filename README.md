@@ -4,6 +4,12 @@ A high-throughput, fault-tolerant event delivery backend built with **Python (Fa
 
 ---
 
+## 📺 Live Video Demos & Testing Walkthroughs
+* 🎥 **[Video Demo 1: Event Ingestion & Asynchronous Worker Dispatching](https://youtu.be/yHnYaw9pSJM)**
+* 🎥 **[Video Demo 2: Failure Handling, Exponential Retries & Cryptographic HMAC-SHA256 Verification](https://youtu.be/xuQ-KFZUY24)**
+
+---
+
 ## 📌 Architecture Overview
 
 In distributed architectures, directly dispatching webhooks inside an incoming HTTP request cycle is an anti-pattern: slow external endpoints exhaust connection pools and risk request timeouts. 
