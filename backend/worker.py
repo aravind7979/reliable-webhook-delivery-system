@@ -1,5 +1,10 @@
+from sqlalchemy.sql.functions import current_timestamp
 import time
 import httpx
+import hmac
+import hashlib
+import json
+
 from datetime import datetime, timezone, timedelta
 from database import SessionLocal
 from models import Event, DeliveryAttempt
@@ -10,6 +15,8 @@ RETRY_DELAYS = {
     3: 1800
 }
 
+WEBHOOK_SECRET = "whsec_my_super_secret_key_79"
+
 def delivery_event(event, db):
     print(f"[Worker] Delivering Event {event.id} to {event.destination_url} (Attempt {event.attempts}/{event.max_attempts})...")
 
@@ -19,12 +26,24 @@ def delivery_event(event, db):
     error_message = None
     outcome = "failure"
 
+    current_timestamp = int(time.time())
+    signature = generate_signature(event.payload, current_timestamp)
+
+    print(f"[Worker] 🔐 Generated HMAC-SHA256 Signature: {signature}")
+    
+    headers = {
+        "Content-Type": "application/json",
+        "X-Signature-256": signature,
+        "X-Timestamp": str(current_timestamp),
+        "X-Event-ID": event.id
+    }
+
     try:
         with httpx.Client(timeout=10.0) as client:
             response = client.post(
                 event.destination_url,
                 json=event.payload,
-                headers={"Content-Type": "application/json"}
+                headers=headers
             )
             status_code = response.status_code
             response_body = response.text[:500]
@@ -109,6 +128,15 @@ def run_worker():
 
         finally:
             db.close()
+
+def generate_signature(payload: dict, timestamp: int, secret: str = WEBHOOK_SECRET) -> str:
+    payload_json = json.dumps(payload, separators=(',', ':'))
+
+    message = f"{timestamp}.{payload_json}".encode("utf-8")
+
+    signature = hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
+    
+    return signature
 
 if __name__ == "__main__":
     run_worker()
